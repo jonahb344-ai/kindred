@@ -2,7 +2,7 @@ name: kindred_app
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.19+1
+version: 1.0.20+1
 
 environment:
   # kept wide so the same file works on both Jonah's Windows PC (newer Flutter)
@@ -72,11 +72,9 @@ flutter:
     - assets/icon/icon_navy.png
     - assets/icon/icon_sage.png
     - assets/icon/icon_cream.png
-    - assets/icon/icon_pumpkin.png
     - assets/icon/icon_human_navy.png
     - assets/icon/icon_human_sage.png
     - assets/icon/icon_human_cream.png
-    - assets/icon/icon_human_pumpkin.png
     - assets/icon/icon_human_silver.png
   fonts:
     - family: Poppins

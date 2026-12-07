@@ -306,7 +306,7 @@ int _mainTabIndex = 0;
 // Seasonal modes. Exactly one can be active at a time — the Settings dropdown
 // writes this and every palette getter below reads it. Both modes pin the app
 // to dark so their palettes render the way they were designed.
-enum _SeasonalMode { none, christmas, thanksgiving }
+enum _SeasonalMode { none, christmas }
 
 _SeasonalMode _seasonalMode = _SeasonalMode.none;
 bool get _seasonalActive => _seasonalMode != _SeasonalMode.none;
@@ -314,7 +314,6 @@ bool get _seasonalActive => _seasonalMode != _SeasonalMode.none;
 String _seasonalLabel(_SeasonalMode mode) {
   switch (mode) {
     case _SeasonalMode.christmas: return 'Christmas';
-    case _SeasonalMode.thanksgiving: return 'Thanksgiving';
     case _SeasonalMode.none: return 'Off';
   }
 }
@@ -332,55 +331,45 @@ _SeasonalMode _seasonalFromName(String? name) {
 // stream, (3) warm cream chat panels with organic sage accents. Sage replaces the
 // old teal everywhere. Contrast re-checked: charcoal on stone ≈ 15:1, white on the
 // #527A75 button sage ≈ 4.8:1, #3F635E ≈ 6.7:1, sage icons clear 3:1.
-// SEASONAL MODES: Christmas is deep evergreen + red, Thanksgiving is dark
-// roast-brown + amber. Both always render as a dark theme, so every getter
-// below checks the seasonal mode first, then falls through to the normal
-// dark/light values.
+// SEASONAL MODES: Christmas is deep evergreen + red. It always renders as a
+// dark theme, so every getter below checks the seasonal mode first, then falls
+// through to the normal dark/light values.
 Color get kBackground => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFF0B1410),
-  _SeasonalMode.thanksgiving => const Color(0xFF170F0A),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF0F1418) : const Color(0xFFF4F6F6),
 };
 Color get kCard => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFF13241C),
-  _SeasonalMode.thanksgiving => const Color(0xFF241812),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF1B1F1E) : const Color(0xFFFFFFFF),
 };
 Color get kCardLight => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFF1B3128),
-  _SeasonalMode.thanksgiving => const Color(0xFF2F1F16),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF252B29) : const Color(0xFFEDF1F0),
 };
 // warm cream surface for chat panels (concept 3)
 Color get kChatSurface => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFF0E1A14),
-  _SeasonalMode.thanksgiving => const Color(0xFF1B120C),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF191E1D) : const Color(0xFFFBF6EF),
 };
 Color get kAccent => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFFF87171),
-  _SeasonalMode.thanksgiving => const Color(0xFFFBBF24),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF7FB0A8) : const Color(0xFF63918B),
 };
 Color get kAccentDark => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFFEF4444),
-  _SeasonalMode.thanksgiving => const Color(0xFFF59E0B),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF63918B) : const Color(0xFF527A75),
 };
 Color get kBadge => _appIsDark ? kAccent : const Color(0xFF4A625F);
 Color get kTextPrimary => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFFF2F7F3),
-  _SeasonalMode.thanksgiving => const Color(0xFFFBF3E8),
   _SeasonalMode.none => _appIsDark ? const Color(0xFFECEFEE) : const Color(0xFF1C1C1E),
 };
 Color get kTextSecondary => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFFA9C2B4),
-  _SeasonalMode.thanksgiving => const Color(0xFFC9AE94),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280),
 };
 Color get kDivider => switch (_seasonalMode) {
   _SeasonalMode.christmas => const Color(0xFF254236),
-  _SeasonalMode.thanksgiving => const Color(0xFF3A281C),
   _SeasonalMode.none => _appIsDark ? const Color(0xFF2C3332) : const Color(0xFFE4E7E7),
 };
 
@@ -399,7 +388,6 @@ LinearGradient get kAccentGradient => LinearGradient(
   // Seasonal modes swap in deep holiday pairs (white text still clears 4.5:1).
   colors: switch (_seasonalMode) {
     _SeasonalMode.christmas => const [Color(0xFFB91C1C), Color(0xFF7F1D1D)],
-    _SeasonalMode.thanksgiving => const [Color(0xFFB45309), Color(0xFF92400E)],
     _SeasonalMode.none => _appIsDark
         ? const [Color(0xFF34524D), Color(0xFF40615B)]
         : const [Color(0xFF3F635E), Color(0xFF527A75)],
@@ -581,8 +569,26 @@ class _KindredAppState extends State<KindredApp> with WidgetsBindingObserver {
         KindredFeedback.soundsEnabled = data?['soundsEnabled'] != false;
         KindredFeedback.warmUp();
       });
+      // Old builds could save a seasonal mode we no longer ship (thanksgiving,
+      // halloween…) or a pumpkin icon whose assets no longer exist. Fall back to
+      // the defaults on first launch after the update, and clean up the stored
+      // value so it can't linger.
+      final savedSeasonal = data?['seasonalMode'] as String?;
       final savedIcon = data?['appIcon'] as String?;
-      if (savedIcon != null && savedIcon != 'navy') await _applyAppIcon(savedIcon);
+      if (savedSeasonal != null && savedSeasonal != _seasonalMode.name) {
+        unawaited(doc.reference
+            .set({'seasonalMode': _seasonalMode.name}, SetOptions(merge: true))
+            .catchError((_) {}));
+      }
+      if (_isKnownIcon(savedIcon)) {
+        if (savedIcon != 'navy') await _applyAppIcon(savedIcon!);
+      } else if (savedIcon != null) {
+        // pumpkin (or any removed icon) — restore the primary launcher icon
+        await _applyAppIcon('navy');
+        unawaited(doc.reference
+            .set({'appIcon': 'navy'}, SetOptions(merge: true))
+            .catchError((_) {}));
+      }
     } catch (_) {}
   }
 
@@ -740,13 +746,16 @@ void _hapticHeavy() {
 // flips the activity-alias entries in AndroidManifest.xml. The web build has no
 // equivalent, so the Settings tile is disabled there.
 // Hand-drawn set first, the original generated set second.
-const List<String> kHumanIconIds = ['human_navy', 'human_sage', 'human_cream', 'human_pumpkin', 'human_silver'];
-const List<String> kAiIconIds = ['navy', 'sage', 'cream', 'pumpkin'];
+const List<String> kHumanIconIds = ['human_navy', 'human_sage', 'human_cream', 'human_silver'];
+const List<String> kAiIconIds = ['navy', 'sage', 'cream'];
+
+bool _isKnownIcon(String? id) =>
+    id != null && (kHumanIconIds.contains(id) || kAiIconIds.contains(id));
 
 const Map<String, String> _kAppIconLabels = {
   'human_navy': 'Navy', 'human_sage': 'Sage', 'human_cream': 'Cream',
-  'human_pumpkin': 'Pumpkin', 'human_silver': 'Silver',
-  'navy': 'Navy', 'sage': 'Sage', 'cream': 'Cream', 'pumpkin': 'Pumpkin',
+  'human_silver': 'Silver',
+  'navy': 'Navy', 'sage': 'Sage', 'cream': 'Cream',
 };
 
 String _appIconLabel(String id) => _kAppIconLabels[id] ?? 'Navy';
@@ -756,9 +765,9 @@ String _appIconAsset(String id) => 'assets/icon/icon_$id.png';
 // Explicit iOS names because the hand-drawn ids (human_navy) don't map to the
 // appiconset names (AppIcon-HumanNavy) by simple title-casing.
 const Map<String, String> _kNativeIconNames = {
-  'sage': 'AppIcon-Sage', 'cream': 'AppIcon-Cream', 'pumpkin': 'AppIcon-Pumpkin',
+  'sage': 'AppIcon-Sage', 'cream': 'AppIcon-Cream',
   'human_navy': 'AppIcon-HumanNavy', 'human_sage': 'AppIcon-HumanSage',
-  'human_cream': 'AppIcon-HumanCream', 'human_pumpkin': 'AppIcon-HumanPumpkin',
+  'human_cream': 'AppIcon-HumanCream',
   'human_silver': 'AppIcon-HumanSilver',
 };
 
@@ -802,18 +811,6 @@ bool _canVerify() {
   }
   return false;
 }
-
-DateTime? _lastPost;
-bool _canPost() {
-  final now = DateTime.now();
-  final last = _lastPost;
-  if (last == null || now.difference(last).inSeconds > 5) {
-    _lastPost = now;
-    return true;
-  }
-  return false;
-}
-
 
 Future<void> _showConfetti(BuildContext context) async {
   // little celebration overlay after completing an act — people like confetti
@@ -4063,7 +4060,6 @@ void _showPostRequestSheet(BuildContext context) {
             final user = FirebaseAuth.instance.currentUser;
             if (user == null) return;
             if (descController.text.trim().isEmpty) { _showMessageDialog(context, 'Please add a description.'); return; }
-            if (!_canPost()) { _showMessageDialog(context, 'Please wait a moment before posting again.'); return; }
             final pos = await _getCurrentPosition();
             if (pos != null) await _saveMyLocation(pos);
             final spot = pos == null ? null : _approxSpot(pos.latitude, pos.longitude);
@@ -5696,7 +5692,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ThemeMode _themeMode = ThemeMode.system;
   double _nearbyRadiusMi = 1.0;
   // TODO: pull this from package_info at startup instead of hardcoding fallback
-  String _appVersion = 'bv1.0.19';
+  String _appVersion = 'bv1.0.20';
 
   @override
   void initState() {
@@ -5723,7 +5719,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _notifRequests = data['notifRequests'] ?? true;
       _hapticsEnabled = data['hapticsEnabled'] != false;
       _soundsEnabled = data['soundsEnabled'] != false;
-      _appIcon = (data['appIcon'] as String?) ?? 'navy';
+      final saved = data['appIcon'] as String?;
+      _appIcon = _isKnownIcon(saved) ? saved! : 'navy';
       KindredFeedback.hapticsEnabled = _hapticsEnabled;
       KindredFeedback.soundsEnabled = _soundsEnabled;
       final radius = data['nearbyRadiusMi'];
@@ -6003,7 +6000,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () async {
                 final v = await _showActionSheet<_SeasonalMode>(context, title: 'Seasonal Mode', actions: [
                   _SheetAction(icon: Icons.block_rounded, label: 'Off', value: _SeasonalMode.none, selected: _seasonalMode == _SeasonalMode.none),
-                  _SheetAction(icon: Icons.eco_rounded, label: 'Thanksgiving', value: _SeasonalMode.thanksgiving, selected: _seasonalMode == _SeasonalMode.thanksgiving),
                   _SheetAction(icon: Icons.ac_unit_rounded, label: 'Christmas', value: _SeasonalMode.christmas, selected: _seasonalMode == _SeasonalMode.christmas),
                 ]);
                 if (v == null || !context.mounted) return;
@@ -7370,25 +7366,12 @@ class _Gift {
   const _Gift(this.x, this.phase, this.fall, this.size, this.spin, this.color);
 }
 
-class _Leaf {
-  final double x, phase, fall, size, sway, spin;
-  final Color color;
-  const _Leaf(this.x, this.phase, this.fall, this.size, this.sway, this.spin, this.color);
-}
-
-class _Turkey {
-  final double phase, speed, yFrac, size;
-  const _Turkey(this.phase, this.speed, this.yFrac, this.size);
-}
-
 class _SeasonalPainter extends CustomPainter {
   final _SeasonalMode mode;
   final Animation<double> animation;
 
   late final List<_SnowFlake> _flakes;
   late final List<_Gift> _gifts;
-  late final List<_Leaf> _leaves;
-  late final List<_Turkey> _turkeys;
 
   static const _lightColors = [
     Color(0xFFF87171),
@@ -7402,14 +7385,6 @@ class _SeasonalPainter extends CustomPainter {
     Color(0xFFD97706),
     Color(0xFF15803D),
     Color(0xFFB91C1C),
-  ];
-  static const _leafColors = [
-    Color(0xFFC2410C),
-    Color(0xFFD97706),
-    Color(0xFFB45309),
-    Color(0xFF92400E),
-    Color(0xFFCA8A04),
-    Color(0xFFA16207),
   ];
 
   _SeasonalPainter({required this.mode, required this.animation})
@@ -7431,20 +7406,6 @@ class _SeasonalPainter extends CustomPainter {
       rand.nextDouble() * math.pi * 2,
       _giftColors[i % _giftColors.length],
     ));
-    _leaves = List.generate(30, (i) => _Leaf(
-      rand.nextDouble(),
-      rand.nextDouble(),
-      0.9 + rand.nextDouble() * 1.1,
-      4.5 + rand.nextDouble() * 4.0,
-      8 + rand.nextDouble() * 16,
-      rand.nextDouble() * math.pi * 2,
-      _leafColors[i % _leafColors.length],
-    ));
-    _turkeys = const [
-      _Turkey(0.0, 0.9, 0.72, 17),
-      _Turkey(0.45, 1.15, 0.80, 14),
-      _Turkey(0.78, 0.75, 0.88, 12),
-    ];
   }
 
   @override
@@ -7455,9 +7416,6 @@ class _SeasonalPainter extends CustomPainter {
       _paintSnow(canvas, size, t);
       _paintLights(canvas, size, t);
       _paintGifts(canvas, size, t);
-    } else if (mode == _SeasonalMode.thanksgiving) {
-      _paintLeaves(canvas, size, t);
-      _paintTurkeys(canvas, size, t);
     }
   }
 
@@ -7526,109 +7484,6 @@ class _SeasonalPainter extends CustomPainter {
       canvas.drawCircle(Offset(0, -s * 0.45), s * 0.13, ribbon);
       canvas.restore();
     }
-  }
-
-  // ── Thanksgiving ───────────────────────────────────────────────────────────
-
-  void _paintLeaves(Canvas canvas, Size size, double t) {
-    final paint = Paint();
-    for (final l in _leaves) {
-      final y = ((l.phase + t * l.fall) % 1.0) * (size.height + 30) - 15;
-      final x = l.x * size.width + math.sin(t * math.pi * 3 + l.spin) * l.sway;
-      final angle = t * math.pi * 2 + l.spin;
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(angle);
-      final s = l.size;
-      final path = Path()
-        ..moveTo(0, -s)
-        ..quadraticBezierTo(s * 0.95, -s * 0.15, 0, s)
-        ..quadraticBezierTo(-s * 0.95, -s * 0.15, 0, -s);
-      paint.color = l.color.withValues(alpha: 0.85);
-      canvas.drawPath(path, paint);
-      paint.color = l.color.withValues(alpha: 0.35);
-      paint.strokeWidth = 1;
-      paint.style = PaintingStyle.stroke;
-      canvas.drawLine(Offset(0, -s), Offset(0, s), paint);
-      paint.style = PaintingStyle.fill;
-      canvas.restore();
-    }
-  }
-
-  void _paintTurkeys(Canvas canvas, Size size, double t) {
-    for (final turkey in _turkeys) {
-      final travel = ((turkey.phase + t * turkey.speed) % 1.0);
-      final x = (-0.12 + travel * 1.24) * size.width;
-      final baseY = size.height * turkey.yFrac;
-      final bob = math.sin(t * math.pi * 16 + turkey.phase * 9) * 1.6;
-      final scale = turkey.size * (size.width / 390).clamp(0.8, 1.5);
-      _drawTurkey(canvas, Offset(x, baseY + bob), scale);
-    }
-  }
-
-  void _drawTurkey(Canvas canvas, Offset center, double s) {
-    // soft shadow on the "ground"
-    canvas.drawOval(
-      Rect.fromCenter(center: center + Offset(0, s * 0.52), width: s * 1.25, height: s * 0.22),
-      Paint()..color = Colors.black.withValues(alpha: 0.16),
-    );
-
-    // tail feathers fanning out behind the body
-    final featherColors = [
-      const Color(0xFF8C4A1E),
-      const Color(0xFFB45309),
-      const Color(0xFF92400E),
-      const Color(0xFFC2410C),
-      const Color(0xFF7C2D12),
-    ];
-    final featherPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = s * 0.16
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < featherColors.length; i++) {
-      final a = math.pi * (1.05 + i * 0.16);
-      final end = center + Offset(math.cos(a) * s * 0.95, math.sin(a) * s * 0.95);
-      featherPaint.color = featherColors[i].withValues(alpha: 0.9);
-      canvas.drawLine(center + Offset(-s * 0.1, -s * 0.05), end, featherPaint);
-    }
-
-    // body + wing
-    canvas.drawOval(
-      Rect.fromCenter(center: center, width: s * 1.05, height: s * 0.9),
-      Paint()..color = const Color(0xFF7C4A24),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(center: center + Offset(-s * 0.12, s * 0.04), width: s * 0.55, height: s * 0.42),
-      Paint()..color = const Color(0xFF93613A).withValues(alpha: 0.9),
-    );
-
-    // head, beak, wattle, eye
-    final head = center + Offset(s * 0.46, -s * 0.36);
-    canvas.drawCircle(head, s * 0.2, Paint()..color = const Color(0xFF8A5730));
-    final beak = Path()
-      ..moveTo(head.dx + s * 0.14, head.dy - s * 0.02)
-      ..lineTo(head.dx + s * 0.32, head.dy + s * 0.03)
-      ..lineTo(head.dx + s * 0.14, head.dy + s * 0.09)
-      ..close();
-    canvas.drawPath(beak, Paint()..color = const Color(0xFFF59E0B));
-    canvas.drawCircle(
-      head + Offset(s * 0.06, s * 0.16),
-      s * 0.07,
-      Paint()..color = const Color(0xFFDC2626),
-    );
-    canvas.drawCircle(
-      head + Offset(s * 0.04, -s * 0.05),
-      s * 0.035,
-      Paint()..color = const Color(0xFF1C1410),
-    );
-
-    // legs
-    final legPaint = Paint()
-      ..color = const Color(0xFFF59E0B)
-      ..strokeWidth = s * 0.07
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(center + Offset(-s * 0.18, s * 0.4), center + Offset(-s * 0.22, s * 0.58), legPaint);
-    canvas.drawLine(center + Offset(s * 0.16, s * 0.4), center + Offset(s * 0.2, s * 0.58), legPaint);
   }
 
   @override

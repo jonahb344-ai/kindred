@@ -68,20 +68,6 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".icon_pumpkin"
-            android:label="Kindred"
-            android:icon="@mipmap/ic_launcher_pumpkin"
-            android:roundIcon="@mipmap/ic_launcher_pumpkin"
-            android:exported="true"
-            android:enabled="false"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
             android:name=".icon_human_navy"
             android:label="Kindred"
             android:icon="@mipmap/ic_launcher_human_navy"
@@ -114,20 +100,6 @@
             android:label="Kindred"
             android:icon="@mipmap/ic_launcher_human_cream"
             android:roundIcon="@mipmap/ic_launcher_human_cream"
-            android:exported="true"
-            android:enabled="false"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".icon_human_pumpkin"
-            android:label="Kindred"
-            android:icon="@mipmap/ic_launcher_human_pumpkin"
-            android:roundIcon="@mipmap/ic_launcher_human_pumpkin"
             android:exported="true"
             android:enabled="false"
             android:targetActivity=".MainActivity">
