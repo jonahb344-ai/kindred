@@ -27,6 +27,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Report iOS SDK
+        run: |
+          xcodebuild -version
+          SDKV=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK: $SDKV"
+          MAJOR=${SDKV%%.*}
+          if [ "$MAJOR" -lt 27 ]; then
+            echo "::warning::iOS SDK ${SDKV} (<27): App Store uploads require the iOS 27 SDK starting April 2027."
+          else
+            echo "iOS SDK ${SDKV} meets the April 2027 (27) requirement."
+          fi
+
       - name: Toolchain versions
         run: |
           sw_vers
