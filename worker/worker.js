@@ -82,6 +82,13 @@ export default {
     }
     return json({ error: 'Not found' }, 404);
   },
+
+  // Runs every minute (see [triggers] in wrangler.toml). Broadcasts neighbors about
+  // requests that were posted at least ~1 minute ago and haven't been sent yet, giving
+  // the requester a short grace period before everyone's phone buzzes.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(processPendingRequests(env));
+  },
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -1303,6 +1310,14 @@ async function handleNotifyNearby(request, env) {
     if (!requesterId || auth.uid !== requesterId) {
       return json({ error: 'Not allowed to notify for this request' }, 403);
     }
+    // Enforce the 1-minute grace period even on a direct call: a request that is too
+    // new is left for the once-a-minute cron (notified stays false) instead of
+    // broadcasting right now, so the delay can't be bypassed by calling this endpoint.
+    const createdStr = reqDoc.createdAt && reqDoc.createdAt.timestampValue;
+    const createdMs = createdStr ? Date.parse(createdStr) : NaN;
+    if (isFinite(createdMs) && Date.now() - createdMs < 60000) {
+      return json({ scheduled: true, reason: 'Waiting out the 1-minute grace period' });
+    }
     // approximate spot only (the exact location is never stored on the request)
     const reqLat = reqDoc.approxLat && reqDoc.approxLat.doubleValue;
     const reqLng = reqDoc.approxLng && reqDoc.approxLng.doubleValue;
@@ -1310,61 +1325,161 @@ async function handleNotifyNearby(request, env) {
       return json({ notified: 0, reason: 'Request has no location' });
     }
 
-    const requesterName = fieldValue(reqDoc, 'requesterName') || 'Someone';
-    const category = fieldValue(reqDoc, 'category') || 'a request';
-
-    const users = await listUsers(oauth, sa.project_id);
-    // Block lists moved into each user's private doc (they used to sit on the public
-    // profile, which meant every signed-in user could read everyone's). The per-user
-    // loop already reads that doc for location/token, so we get blocks from the same
-    // read -- no extra requests. The requester isn't in the loop, so that's one extra.
-    const requesterPriv = await readFirestoreDoc(
-      oauth,
-      sa.project_id,
-      'users/' + encodeURIComponent(requesterId) + '/private/data'
-    );
-    const requesterBlocked = requesterPriv ? arrayOfStrings(requesterPriv, 'blockedUsers') : [];
-
-    const title = 'New request near you!';
-    let notified = 0;
-    for (const u of users) {
-      if (u.uid === requesterId) continue;
-      if (fieldValue(u.fields, 'notifRequests') === false) continue;
-
-      const priv = await readFirestoreDoc(
+    const notified = await broadcastRequestNotifications(sa, oauth, requestId, reqDoc);
+    // Mark it done so the cron sweep doesn't broadcast a second time.
+    try {
+      await markRequestNotified(
         oauth,
         sa.project_id,
-        'users/' + encodeURIComponent(u.uid) + '/private/data'
+        'projects/' + sa.project_id + '/databases/(default)/documents/requests/' + encodeURIComponent(requestId)
       );
-      if (!priv) continue;
-      if (arrayOfStrings(priv, 'blockedUsers').includes(requesterId)) continue;
-      if (requesterBlocked.includes(u.uid)) continue;
-      const loc = fieldValue(priv, 'location');
-      const token = fieldValue(priv, 'fcmToken');
-      if (!loc || !token) continue;
-      const lat = fieldValue(loc, 'lat');
-      const lng = fieldValue(loc, 'lng');
-      if (lat === null || lng === null) continue;
-      if (haversineKm(reqLat, reqLng, lat, lng) > NEARBY_RADIUS_KM) continue;
-
-      const bodyMsg = requesterName + ' needs ' + category + ' near you';
-      try {
-        await sendFcm(sa, token, title, bodyMsg);
-        await writeNotification(sa, {
-          toUid: u.uid,
-          requestId: requestId,
-          fromName: requesterName,
-          title,
-          body: requesterName + ' posted: ' + category,
-        });
-        notified++;
-      } catch (e) {
-        // keep going even if one user fails
-      }
-    }
+    } catch (e) {}
     return json({ notified });
   } catch (e) {
     return serverError('Broadcast failed', 500, e && e.message);
+  }
+}
+
+// Shared broadcast: push + in-app notify every user whose saved location is within
+// NEARBY_RADIUS_KM of the request, honoring per-user notifRequests and block lists.
+// reqFields is the request document's `fields` map. Returns how many got notified.
+async function broadcastRequestNotifications(sa, oauth, requestId, reqFields) {
+  const requesterId = fieldValue(reqFields, 'requesterId');
+  const reqLat = reqFields.approxLat && reqFields.approxLat.doubleValue;
+  const reqLng = reqFields.approxLng && reqFields.approxLng.doubleValue;
+  if (reqLat === undefined || reqLng === undefined) return 0;
+
+  const requesterName = fieldValue(reqFields, 'requesterName') || 'Someone';
+  const category = fieldValue(reqFields, 'category') || 'a request';
+
+  const users = await listUsers(oauth, sa.project_id);
+  // Block lists moved into each user's private doc (they used to sit on the public
+  // profile, which meant every signed-in user could read everyone's). The per-user
+  // loop already reads that doc for location/token, so we get blocks from the same
+  // read -- no extra requests. The requester isn't in the loop, so that's one extra.
+  const requesterPriv = await readFirestoreDoc(
+    oauth,
+    sa.project_id,
+    'users/' + encodeURIComponent(requesterId) + '/private/data'
+  );
+  const requesterBlocked = requesterPriv ? arrayOfStrings(requesterPriv, 'blockedUsers') : [];
+
+  const title = 'New request near you!';
+  let notified = 0;
+  for (const u of users) {
+    if (u.uid === requesterId) continue;
+    if (fieldValue(u.fields, 'notifRequests') === false) continue;
+
+    const priv = await readFirestoreDoc(
+      oauth,
+      sa.project_id,
+      'users/' + encodeURIComponent(u.uid) + '/private/data'
+    );
+    if (!priv) continue;
+    if (arrayOfStrings(priv, 'blockedUsers').includes(requesterId)) continue;
+    if (requesterBlocked.includes(u.uid)) continue;
+    const loc = fieldValue(priv, 'location');
+    const token = fieldValue(priv, 'fcmToken');
+    if (!loc || !token) continue;
+    const lat = fieldValue(loc, 'lat');
+    const lng = fieldValue(loc, 'lng');
+    if (lat === null || lng === null) continue;
+    if (haversineKm(reqLat, reqLng, lat, lng) > NEARBY_RADIUS_KM) continue;
+
+    const bodyMsg = requesterName + ' needs ' + category + ' near you';
+    try {
+      await sendFcm(sa, token, title, bodyMsg);
+      await writeNotification(sa, {
+        toUid: u.uid,
+        requestId: requestId,
+        fromName: requesterName,
+        title,
+        body: requesterName + ' posted: ' + category,
+      });
+      notified++;
+    } catch (e) {
+      // keep going even if one user fails
+    }
+  }
+  return notified;
+}
+
+// Service-account write (bypasses firestore.rules), so clients can never mark a
+// request as already-broadcast to suppress its notifications.
+async function markRequestNotified(oauth, projectId, docName) {
+  const url = 'https://firestore.googleapis.com/v1/' + docName + '?updateMask.fieldPaths=notified';
+  await fetch(url, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer ' + oauth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { notified: { booleanValue: true } } }),
+  });
+}
+
+// Cron entry (every minute): find requests flagged `notified: false`, wait until they
+// are at least 60s old, then broadcast to nearby neighbors and mark them notified.
+async function processPendingRequests(env) {
+  const sa = getServiceAccount(env);
+  if (!sa) return;
+  let oauth;
+  try {
+    oauth = await getOAuthToken(sa);
+  } catch (e) {
+    console.error('[kindred] pending notify: no oauth');
+    return;
+  }
+  let qResp;
+  try {
+    qResp = await fetch(
+      'https://firestore.googleapis.com/v1/projects/' +
+        sa.project_id +
+        '/databases/(default)/documents:runQuery',
+      {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + oauth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'requests' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'notified' },
+                op: 'EQUAL',
+                value: { booleanValue: false },
+              },
+            },
+            limit: 100,
+          },
+        }),
+      }
+    );
+  } catch (e) {
+    console.error('[kindred] pending notify: query failed ' + (e && e.message));
+    return;
+  }
+  if (!qResp.ok) {
+    console.error('[kindred] pending notify: query status ' + qResp.status);
+    return;
+  }
+  const results = await qResp.json();
+  const now = Date.now();
+  for (const row of results) {
+    if (!row.document) continue;
+    const doc = row.document;
+    const tsStr = doc.fields && doc.fields.createdAt && doc.fields.createdAt.timestampValue;
+    const createdMs = tsStr ? Date.parse(tsStr) : NaN;
+    // Wait out the 1-minute grace period; skip unset/bad timestamps until next run.
+    if (!isFinite(createdMs) || now - createdMs < 60000) continue;
+    const requestId = doc.name.slice(doc.name.lastIndexOf('/') + 1);
+    try {
+      await broadcastRequestNotifications(sa, oauth, requestId, doc.fields || {});
+    } catch (e) {
+      console.error('[kindred] pending notify failed ' + requestId + ': ' + (e && e.message));
+      continue; // leave notified:false so the next minute retries
+    }
+    try {
+      await markRequestNotified(oauth, sa.project_id, doc.name);
+    } catch (e) {
+      console.error('[kindred] mark notified failed ' + requestId);
+    }
   }
 }
 

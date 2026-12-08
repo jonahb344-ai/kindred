@@ -3972,20 +3972,6 @@ Future<void> _updateMyLocation() async {
   if (pos != null) await _saveMyLocation(pos);
 }
 
-// pings the worker to notify users within the nearby radius about a new request
-Future<void> _notifyNearby(String requestId) async {
-  try {
-    await http.post(
-      Uri.parse('$kServerBaseUrl/notifyNearby'),
-      headers: {
-        'Content-Type': 'application/json',
-        ...await _authHeaders(),
-      },
-      body: jsonEncode({'requestId': requestId}),
-    );
-  } catch (_) {}
-}
-
 // Best effort: the Worker rewrites volunteerName on every request this user
 // claimed, since firestore.rules only let the requester edit that doc. A failure
 // here must not block account deletion - it is retried only by the user retrying.
@@ -4063,21 +4049,23 @@ void _showPostRequestSheet(BuildContext context) {
             final pos = await _getCurrentPosition();
             if (pos != null) await _saveMyLocation(pos);
             final spot = pos == null ? null : _approxSpot(pos.latitude, pos.longitude);
-            final ref = await FirebaseFirestore.instance.collection('requests').add({
+            await FirebaseFirestore.instance.collection('requests').add({
               'requesterId': user.uid, 'requesterName': user.displayName, 'category': selectedCategory,
               'description': descController.text.trim(), 'urgency': selectedUrgency, 'status': 'open',
               'volunteerId': null, 'volunteerName': null, 'createdAt': FieldValue.serverTimestamp(),
+              // The Worker's once-a-minute cron pings neighbors ~1 min after posting and
+              // then flips this to true; clients never touch it.
+              'notified': false,
               // only the approximate spot is stored; the exact location never reaches Firestore
               if (spot != null) 'approxLat': spot.lat,
               if (spot != null) 'approxLng': spot.lng,
             });
-            await _notifyNearby(ref.id);
             if (sheetContext.mounted) Navigator.pop(sheetContext);
             if (context.mounted) {
               Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => _SuccessState(
                   title: 'Your request is out there',
-                  subtitle: 'Neighbors nearby have been pinged. If someone claims it, you’ll get a message right here.',
+                  subtitle: 'We’ll ping neighbors nearby in about a minute. If someone claims it, you’ll get a message right here.',
                   onDone: () => Navigator.of(context).popUntil((r) => r.isFirst),
                 ),
               ));
@@ -5692,7 +5680,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ThemeMode _themeMode = ThemeMode.system;
   double _nearbyRadiusMi = 1.0;
   // TODO: pull this from package_info at startup instead of hardcoding fallback
-  String _appVersion = 'bv1.0.20';
+  String _appVersion = 'bv1.0.21';
 
   @override
   void initState() {

@@ -2,3 +2,7 @@ name = "kindred"
 main = "worker.js"
 compatibility_date = "2026-08-02"
 
+# Fires the delayed nearby-notification sweep once a minute (worker scheduled handler).
+[triggers]
+crons = ["* * * * *"]
+
