@@ -746,7 +746,7 @@ void _hapticHeavy() {
 // flips the activity-alias entries in AndroidManifest.xml. The web build has no
 // equivalent, so the Settings tile is disabled there.
 // Hand-drawn set first, the original generated set second.
-const List<String> kHumanIconIds = ['human_navy', 'human_sage', 'human_cream', 'human_silver'];
+const List<String> kHumanIconIds = ['human_navy', 'human_sage', 'human_cream', 'human_silver', 'human_christmas'];
 const List<String> kAiIconIds = ['navy', 'sage', 'cream'];
 
 bool _isKnownIcon(String? id) =>
@@ -755,6 +755,7 @@ bool _isKnownIcon(String? id) =>
 const Map<String, String> _kAppIconLabels = {
   'human_navy': 'Navy', 'human_sage': 'Sage', 'human_cream': 'Cream',
   'human_silver': 'Silver',
+  'human_christmas': 'Christmas',
   'navy': 'Navy', 'sage': 'Sage', 'cream': 'Cream',
 };
 
@@ -769,6 +770,7 @@ const Map<String, String> _kNativeIconNames = {
   'human_navy': 'AppIcon-HumanNavy', 'human_sage': 'AppIcon-HumanSage',
   'human_cream': 'AppIcon-HumanCream',
   'human_silver': 'AppIcon-HumanSilver',
+  'human_christmas': 'AppIcon-HumanChristmas',
 };
 
 String? _nativeIconName(String id) {
@@ -7354,12 +7356,25 @@ class _Gift {
   const _Gift(this.x, this.phase, this.fall, this.size, this.spin, this.color);
 }
 
+class _Ornament {
+  final double x, hang, phase, sway, radius;
+  final Color color;
+  const _Ornament(this.x, this.hang, this.phase, this.sway, this.radius, this.color);
+}
+
+class _Star {
+  final double x, y, phase, size;
+  const _Star(this.x, this.y, this.phase, this.size);
+}
+
 class _SeasonalPainter extends CustomPainter {
   final _SeasonalMode mode;
   final Animation<double> animation;
 
   late final List<_SnowFlake> _flakes;
   late final List<_Gift> _gifts;
+  late final List<_Ornament> _ornaments;
+  late final List<_Star> _stars;
 
   static const _lightColors = [
     Color(0xFFF87171),
@@ -7394,6 +7409,27 @@ class _SeasonalPainter extends CustomPainter {
       rand.nextDouble() * math.pi * 2,
       _giftColors[i % _giftColors.length],
     ));
+    const ornamentColors = [
+      Color(0xFFDC2626),
+      Color(0xFFF59E0B),
+      Color(0xFF15803D),
+      Color(0xFF2563EB),
+      Color(0xFFEC4899),
+    ];
+    _ornaments = List.generate(7, (i) => _Ornament(
+      0.08 + rand.nextDouble() * 0.84,
+      20 + rand.nextDouble() * 44,
+      rand.nextDouble(),
+      rand.nextDouble() * math.pi * 2,
+      5.0 + rand.nextDouble() * 3.5,
+      ornamentColors[i % ornamentColors.length],
+    ));
+    _stars = List.generate(9, (_) => _Star(
+      rand.nextDouble(),
+      rand.nextDouble() * 0.7,
+      rand.nextDouble(),
+      2.5 + rand.nextDouble() * 3.5,
+    ));
   }
 
   @override
@@ -7401,8 +7437,11 @@ class _SeasonalPainter extends CustomPainter {
     if (size.isEmpty) return;
     final t = animation.value;
     if (mode == _SeasonalMode.christmas) {
+      _paintStars(canvas, size, t);
       _paintSnow(canvas, size, t);
       _paintLights(canvas, size, t);
+      _paintOrnaments(canvas, size, t);
+      _paintCandyCanes(canvas, size, t);
       _paintGifts(canvas, size, t);
     }
   }
@@ -7451,6 +7490,97 @@ class _SeasonalPainter extends CustomPainter {
       paint.color = color.withValues(alpha: 0.55 + 0.45 * twinkle);
       canvas.drawCircle(Offset(x, y), 3.1, paint);
     }
+  }
+
+  void _paintStars(Canvas canvas, Size size, double t) {
+    final paint = Paint();
+    for (final s in _stars) {
+      final twinkle = 0.5 + 0.5 * math.sin(t * math.pi * 2 + s.phase);
+      paint.color = Colors.white.withValues(alpha: 0.12 + 0.33 * twinkle);
+      _drawStar(canvas, Offset(s.x * size.width, s.y * size.height), s.size * (0.7 + 0.3 * twinkle), paint);
+    }
+  }
+
+  void _drawStar(Canvas canvas, Offset c, double r, Paint paint) {
+    final path = Path();
+    final inner = r * 0.45;
+    for (var i = 0; i < 10; i++) {
+      final ang = -math.pi / 2 + i * math.pi / 5;
+      final rad = i.isEven ? r : inner;
+      final x = c.dx + math.cos(ang) * rad;
+      final y = c.dy + math.sin(ang) * rad;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  void _paintOrnaments(Canvas canvas, Size size, double t) {
+    const topY = 12.0;
+    final stringPaint = Paint()
+      ..color = const Color(0xFF2B4A39)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    final capPaint = Paint()..color = const Color(0xFFC9A227);
+    for (final o in _ornaments) {
+      final topX = o.x * size.width;
+      final sway = math.sin(t * math.pi * 2 + o.sway) * 5;
+      final cx = topX + sway;
+      final cy = topY + o.hang + o.radius;
+      canvas.drawLine(Offset(topX, topY), Offset(cx, cy - o.radius * 0.9), stringPaint);
+      final center = Offset(cx, cy);
+      canvas.drawCircle(center, o.radius, Paint()..color = o.color.withValues(alpha: 0.93));
+      canvas.drawCircle(center + Offset(-o.radius * 0.32, -o.radius * 0.34), o.radius * 0.28,
+          Paint()..color = Colors.white.withValues(alpha: 0.55));
+      final cap = Rect.fromCenter(center: Offset(cx, cy - o.radius - 2), width: o.radius * 0.85, height: 4);
+      canvas.drawRRect(RRect.fromRectAndRadius(cap, const Radius.circular(1.2)), capPaint);
+    }
+  }
+
+  void _paintCandyCanes(Canvas canvas, Size size, double t) {
+    final sway = math.sin(t * math.pi * 2) * 0.06;
+    _paintCane(canvas, Offset(size.width * 0.12, size.height - 26), sway - 0.15);
+    _paintCane(canvas, Offset(size.width * 0.88, size.height - 26), -sway + 0.15);
+  }
+
+  void _paintCane(Canvas canvas, Offset base, double rot) {
+    canvas.save();
+    canvas.translate(base.dx, base.dy);
+    canvas.rotate(rot);
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(0, -24)
+      ..arcTo(Rect.fromCircle(center: const Offset(6, -24), radius: 6), math.pi, math.pi, false);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.4
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white,
+    );
+    final stripe = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.4
+      ..strokeCap = StrokeCap.butt
+      ..color = const Color(0xFFDC2626);
+    for (final m in path.computeMetrics()) {
+      var d = 0.0;
+      var on = true;
+      while (d < m.length) {
+        final seg = math.min(3.0, m.length - d);
+        if (on) {
+          canvas.drawPath(m.extractPath(d, d + seg), stripe);
+        }
+        d += seg;
+        on = !on;
+      }
+    }
+    canvas.restore();
   }
 
   void _paintGifts(Canvas canvas, Size size, double t) {

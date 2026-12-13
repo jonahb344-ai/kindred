@@ -123,6 +123,20 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".icon_human_christmas"
+            android:label="Kindred"
+            android:icon="@mipmap/ic_launcher_human_christmas"
+            android:roundIcon="@mipmap/ic_launcher_human_christmas"
+            android:exported="true"
+            android:enabled="false"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name="com.solusibejo.flutter_dynamic_icon_plus.FlutterDynamicIconPlusService"
             android:stopWithTask="false"/>

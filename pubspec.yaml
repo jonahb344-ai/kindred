@@ -76,6 +76,7 @@ flutter:
     - assets/icon/icon_human_sage.png
     - assets/icon/icon_human_cream.png
     - assets/icon/icon_human_silver.png
+    - assets/icon/icon_human_christmas.png
   fonts:
     - family: Poppins
       fonts:
